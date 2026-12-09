@@ -1695,7 +1695,7 @@ function scaricaPDF() {
   const codice = generaCodiceCalcolo();
   const zona = parseInt(document.getElementById('zona').value) || null;
   const nomeProp = (document.getElementById('proprietario').value || '').trim();
-  const nomeComune = CITTA === 'ALBA' ? 'Alba' : 'Cuneo';
+  const nomeComune = CITTA === 'ALBA' ? 'Alba' : CITTA === 'SALUZZO' ? 'Saluzzo' : CITTA === 'FOSSANO' ? 'Fossano' : 'Cuneo';
 
   // Raccoglie superfici
   const superfici = [];
@@ -1761,6 +1761,15 @@ function scaricaPDF() {
   window._codiceCalcolo = codice;
   scaricaPDFInternal(doc);
   doc.save('Calcolo concordato ' + nomeComune + ' ' + nomeProp + '.pdf');
+  segnaRichiestaEvasa();
+}
+
+// Segna come evasa la richiesta attiva (solo dopo aver generato il PDF)
+function segnaRichiestaEvasa() {
+  const r = window._richiestaAttiva;
+  if (!r || !r.id || r.stato === 'elaborata') return;
+  r.stato = 'elaborata';
+  scriptPost({ action: 'aggiorna', id: r.id, stato: 'elaborata' }, () => aggiornaRichieste());
 }
 
 function scaricaPDFInternal(doc) {
@@ -2025,7 +2034,7 @@ function caricaPDFsuDrive() {
   const pdfBase64 = doc.output('datauristring').split(',')[1];
 
   const nomeProp = (document.getElementById('proprietario').value || 'Calcolo').trim();
-  const nomeComune = CITTA === 'ALBA' ? 'Alba' : 'Cuneo';
+  const nomeComune = CITTA === 'ALBA' ? 'Alba' : CITTA === 'SALUZZO' ? 'Saluzzo' : CITTA === 'FOSSANO' ? 'Fossano' : 'Cuneo';
   const nomePDF = 'Calcolo concordato ' + nomeComune + ' ' + nomeProp + '.pdf';
 
   btn.textContent = '⏳ Caricamento su Drive...';
@@ -2064,6 +2073,7 @@ function caricaPDFsuDrive() {
     form.remove();
     btn.textContent = '☁ Salva su Drive';
     btn.disabled = false;
+    segnaRichiestaEvasa();
     alert('✅ PDF inviato! Controlla la cartella Drive del cliente tra qualche secondo.');
   }, 15000);
 
@@ -2072,6 +2082,7 @@ function caricaPDFsuDrive() {
     form.remove();
     btn.textContent = '☁ Salva su Drive';
     btn.disabled = false;
+    segnaRichiestaEvasa();
     alert('✅ PDF salvato nella cartella Drive del cliente!');
   };
 
@@ -2186,7 +2197,7 @@ function aggiornaRichieste() {
     }
     // Aggiorna cache locale
     if (!data.fromCache) localStorage.setItem('cf_richieste_cache', JSON.stringify(data.richieste));
-    const inAttesa = (data.richieste || []).filter(r => r.stato === 'in attesa');
+    const inAttesa = (data.richieste || []).filter(r => r.stato === 'in attesa' && richiestaVisibile(r));
     setT('richiesteCount', inAttesa.length);
   });
 }
@@ -2248,14 +2259,21 @@ function apriRichieste() {
   });
 }
 
+// Città di una richiesta (campo dedicato, altrimenti dedotta dall'indirizzo)
+function cittaDiRichiesta(r) {
+  const c = String((r.immobile && r.immobile.citta) || '').trim().toUpperCase();
+  if (c) return c;
+  const ind = String((r.immobile && r.immobile.indirizzo) || '').toUpperCase();
+  return ['ALBA','SALUZZO','FOSSANO','CUNEO'].find(n => ind.includes(n)) || '';
+}
+// Una richiesta è visibile se admin, se la città non è determinabile, o se rientra nelle città dell'utente
+function richiestaVisibile(r) {
+  return true; // tutti gli utenti con accesso vedono le richieste di tutte le città
+}
+
 function renderRichieste(list, richieste, fromCache) {
   // Filtra per città se non admin
-  if (currentUser && !currentUser.isAdmin && currentUser.citta) {
-    richieste = richieste.filter(r => {
-      const c = (r.immobile.citta || '').toUpperCase();
-      return currentUser.citta.some(cc => cc === c);
-    });
-  }
+  richieste = richieste.filter(richiestaVisibile);
 
   // Filtra per tab attivo
   const statoFiltro = _tabAttivo || 'in attesa';
@@ -2291,6 +2309,7 @@ function renderRichieste(list, richieste, fromCache) {
       </div>
       <button onclick="caricaRichiestaById('${r.id}')" style="background:#1a2332;color:white;border:none;border-radius:4px;padding:7px 14px;font-family:'DM Mono',monospace;font-size:11px;cursor:pointer;text-transform:uppercase">Carica nel calcolatore →</button>
       <button onclick="copiaEmail('${r.id}')" style="background:none;border:1px solid #86efac;color:#166534;border-radius:4px;padding:7px 14px;font-family:'DM Mono',monospace;font-size:11px;cursor:pointer;margin-left:6px">📧 Copia messaggio</button>
+      <button onclick="modificaDatiRichiesta('${r.id}')" style="background:none;border:1px solid #fcd34d;color:#92400e;border-radius:4px;padding:7px 14px;font-family:'DM Mono',monospace;font-size:11px;cursor:pointer;margin-left:6px">✏️ Correggi dati</button>
       ${r.stato === 'elaborata' ? `<button onclick="riaprireRichiesta('${r.id}')" style="background:none;border:1px solid #93c5fd;color:#1d4ed8;border-radius:4px;padding:7px 14px;font-family:'DM Mono',monospace;font-size:11px;cursor:pointer;margin-left:6px">✏️ Modifica</button>` : ''}
       <button onclick="eliminaRichiesta('${r.id}')" style="background:none;border:1px solid #fca5a5;color:#dc2626;border-radius:4px;padding:7px 14px;font-family:'DM Mono',monospace;font-size:11px;cursor:pointer;margin-left:6px">Elimina</button>
     </div>
@@ -2367,7 +2386,6 @@ function caricaRichiesta(r) {
     });
   }
 
-  scriptPost({ action: 'aggiorna', id: r.id, stato: 'elaborata' }, () => aggiornaRichieste());
   window._richiestaAttiva = r; // salva richiesta attiva per Drive upload
   chiudiRichieste();
   goStep(0);
@@ -2408,6 +2426,58 @@ Tel: 328 844 5883`;
   });
 }
 
+function modificaDatiRichiesta(id) {
+  const r = window._richiesteCache && window._richiesteCache[id];
+  if (!r) { alert('Richiesta non trovata. Ricarica le richieste.'); return; }
+  const p = r.proprietario || {}, i = r.inquilino || {}, m = r.immobile || {};
+  const esc = v => String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+  const cittaCorr = cittaDiRichiesta(r);
+  const campo = (lbl, key, val) => `<label style="display:block;font-size:11px;color:#475569;margin-top:8px">${lbl}<input id="mod_${key}" value="${esc(val)}" style="width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;font-size:13px"></label>`;
+  const opts = ['Cuneo','Alba','Saluzzo','Fossano'].map(c => `<option value="${c}"${c.toUpperCase()===cittaCorr?' selected':''}>${c}</option>`).join('');
+  document.getElementById('modModifica')?.remove();
+  const ov = document.createElement('div');
+  ov.id = 'modModifica';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.innerHTML = `<div style="background:#fff;border-radius:8px;padding:20px;max-width:520px;width:100%;max-height:90vh;overflow:auto">
+    <div style="font-weight:600;margin-bottom:4px">Correggi dati richiesta</div>
+    <div style="font-family:'DM Mono',monospace;font-size:10px;color:#64748b">${esc(r.id)}</div>
+    ${campo('Agenzia','agenzia',p.agenzia)}${campo('Proprietario','propNome',p.nome)}${campo('Tel. proprietario','propTel',p.tel)}${campo('Email proprietario','propEmail',p.email)}
+    ${campo('Inquilino','inqNome',i.nome)}${campo('Tel. inquilino','inqTel',i.tel)}${campo('Indirizzo','indirizzo',m.indirizzo)}
+    <label style="display:block;font-size:11px;color:#475569;margin-top:8px">Città<select id="mod_citta" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;font-size:13px">${opts}</select></label>
+    ${campo('Foglio','foglio',m.foglio)}${campo('Particella','particella',m.particella)}${campo('Subalterno','subalterno',m.subalterno)}${campo('Rendita','rendita',m.rendita)}${campo('Note','note',m.note)}
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+      <button onclick="document.getElementById('modModifica').remove()" style="background:none;border:1px solid #cbd5e1;border-radius:4px;padding:7px 14px;cursor:pointer">Annulla</button>
+      <button onclick="salvaModificaRichiesta('${esc(r.id)}')" style="background:#1a2332;color:#fff;border:none;border-radius:4px;padding:7px 14px;cursor:pointer">Salva</button>
+    </div></div>`;
+  document.body.appendChild(ov);
+}
+
+function salvaModificaRichiesta(id) {
+  const v = k => (document.getElementById('mod_' + k) || {}).value || '';
+  const campi = { agenzia:v('agenzia'), propNome:v('propNome'), propTel:v('propTel'), propEmail:v('propEmail'),
+    inqNome:v('inqNome'), inqTel:v('inqTel'), indirizzo:v('indirizzo'), citta:v('citta'),
+    foglio:v('foglio'), particella:v('particella'), subalterno:v('subalterno'), rendita:v('rendita'), note:v('note') };
+  if (!campi.propNome.trim() || !campi.inqNome.trim() || !campi.indirizzo.trim()) {
+    alert('Proprietario, inquilino e indirizzo sono obbligatori.'); return;
+  }
+  // Aggiorna subito la copia locale
+  const aggiorna = r => {
+    if (!r || r.id !== id) return;
+    r.proprietario = Object.assign(r.proprietario || {}, { agenzia:campi.agenzia, nome:campi.propNome, tel:campi.propTel, email:campi.propEmail });
+    r.inquilino = Object.assign(r.inquilino || {}, { nome:campi.inqNome, tel:campi.inqTel });
+    r.immobile = Object.assign(r.immobile || {}, { indirizzo:campi.indirizzo, citta:campi.citta, foglio:campi.foglio,
+      particella:campi.particella, subalterno:campi.subalterno, rendita:campi.rendita, note:campi.note });
+  };
+  (window._richiesteAll || []).forEach(aggiorna);
+  try { localStorage.setItem('cf_richieste_cache', JSON.stringify(window._richiesteAll || [])); } catch(e) {}
+  document.getElementById('modModifica')?.remove();
+  scriptPost({ action: 'modifica', id, campi }, () => {
+    const list = document.getElementById('richiesteList');
+    if (list && window._richiesteAll) renderRichieste(list, window._richiesteAll, window._richiesteFromCache);
+    aggiornaRichieste();
+  });
+}
+
 function caricaRichiestaById(id) {
   const r = window._richiesteCache && window._richiesteCache[id];
   if (!r) { alert('Richiesta non trovata. Ricarica le richieste.'); return; }
@@ -2418,38 +2488,13 @@ function aggiornaSelettoreComune() {
   const campoComune = document.getElementById('campoComune');
   const selectComune = document.getElementById('comune');
   if (!campoComune || !selectComune) return;
-
-  // Determina le città accessibili all'utente
-  let cittaDisponibili = [];
-  if (currentUser) {
-    if (currentUser.isAdmin) {
-      cittaDisponibili = ['CUNEO', 'ALBA', 'SALUZZO', 'FOSSANO'];
-    } else if (currentUser.citta && currentUser.citta.length > 1) {
-      cittaDisponibili = currentUser.citta;
-    } else if (currentUser.citta && currentUser.citta.length === 1) {
-      // Utente con una sola città: imposta direttamente, niente dropdown
-      impostaCitta(currentUser.citta[0]);
-      campoComune.style.display = 'none';
-      return;
-    }
-  }
-
-  if (cittaDisponibili.length > 1) {
-    const nomi = { CUNEO: 'Cuneo', ALBA: 'Alba', SALUZZO: 'Saluzzo', FOSSANO: 'Fossano' };
-    selectComune.innerHTML = cittaDisponibili.map(c =>
-      `<option value="${c}">${nomi[c] || c}</option>`
-    ).join('');
-    campoComune.style.display = 'block';
-    // Imposta la prima città come default se CITTA non è già nelle città disponibili
-    if (!cittaDisponibili.includes(CITTA)) {
-      impostaCitta(cittaDisponibili[0]);
-      selectComune.value = cittaDisponibili[0];
-    } else {
-      selectComune.value = CITTA;
-    }
-  } else {
-    campoComune.style.display = 'none';
-  }
+  const cittaDisponibili = ['CUNEO', 'ALBA', 'SALUZZO', 'FOSSANO'];
+  const nomi = { CUNEO: 'Cuneo', ALBA: 'Alba', SALUZZO: 'Saluzzo', FOSSANO: 'Fossano' };
+  selectComune.innerHTML = cittaDisponibili.map(c =>
+    `<option value="${c}">${nomi[c]}</option>`
+  ).join('');
+  campoComune.style.display = 'block';
+  selectComune.value = CITTA;
 }
 
 function onComuneChange() {
@@ -2549,10 +2594,11 @@ function aggiornaTabellaSuperifici(citta) {
 
 function riaprireRichiesta(id) {
   if (!confirm('Vuoi riaprire questa richiesta per modificarla?\nVerrà rimessa nello stato "Da evadere".')) return;
-  // Ricarica nel calcolatore
-  caricaRichiestaById(id);
-  // Riporta lo stato a "in attesa" sul server
+  // Riporta lo stato a "in attesa" (anche in locale) e ricarica nel calcolatore
+  const r = window._richiesteCache && window._richiesteCache[id];
+  if (r) r.stato = 'in attesa';
   scriptPost({ action: 'aggiorna', id, stato: 'in attesa' }, () => aggiornaRichieste());
+  caricaRichiestaById(id);
 }
 
 function eliminaRichiesta(id) {
