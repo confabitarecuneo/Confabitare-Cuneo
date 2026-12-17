@@ -899,16 +899,26 @@
           <span class="radio-dot"></span>
           <span class="radio-label">Non arredato (+0%)</span>
         </label>
-        <label class="radio-item" onclick="selectRadio('arredamento',1,0.15)">
+        <label class="radio-item" onclick="selectRadio('arredamento',1)">
           <input type="radio" name="arredamento">
           <span class="radio-dot"></span>
-          <span class="radio-label">Parzialmente arredato (+15%)</span>
+          <span class="radio-label">Parzialmente arredato (da 0% a +15%)</span>
         </label>
-        <label class="radio-item" onclick="selectRadio('arredamento',2,0.30)">
+        <label class="radio-item" onclick="selectRadio('arredamento',2)">
           <input type="radio" name="arredamento">
           <span class="radio-dot"></span>
-          <span class="radio-label">Completamente arredato (+30%)</span>
+          <span class="radio-label">Completamente arredato (da +15% a +30%)</span>
         </label>
+      </div>
+      <div id="arredPercBox" style="display:none;margin-top:10px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc">
+        <label style="font-size:12px;color:#475569;display:block;margin-bottom:6px">
+          Percentuale di aumento applicata <span id="arredRange" style="font-family:'DM Mono',monospace"></span>
+        </label>
+        <div style="display:flex;align-items:center;gap:6px">
+          <input type="number" id="arredPerc" step="0.1" value="0" style="width:90px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:4px;font-size:14px" oninput="onArredPercInput()" onchange="onArredPercCommit()">
+          <span>%</span>
+        </div>
+        <div id="arredPercWarn" style="display:none;font-size:11px;color:#b45309;margin-top:6px"></div>
       </div>
 
       <hr class="divider">
@@ -1193,6 +1203,8 @@ const PARAMS = [
 let currentStep = 0;
 let paramsChecked = new Array(PARAMS.length).fill(false);
 let scostArredamento = 0;
+let arredIdx = 0; // 0 non arredato, 1 parziale (0-15%), 2 completo (15-30%)
+const ARRED_RANGE = { 1: [0, 15], 2: [15, 30] };
 let scostDurata = 0;
 let scostRecesso = 0;
 let mqSelezionato = null; // valore €/mq scelto manualmente dall'utente
@@ -1219,11 +1231,57 @@ function toggleParam(i) {
 function selectRadio(group, idx, val) {
   const items = document.getElementById(group).querySelectorAll('.radio-item');
   items.forEach((el, i) => el.classList.toggle('selected', i === idx));
-  if (group === 'arredamento') scostArredamento = val;
+  if (group === 'arredamento') { impostaArredamento(idx, val); return; }
   if (group === 'durata') scostDurata = val;
   if (group === 'recesso') scostRecesso = val;
   computeResult();
 }
+
+// Arredamento: la percentuale è libera nell'intervallo previsto (parziale 0-15%, completo 15-30%)
+function impostaArredamento(idx, percDefault) {
+  arredIdx = idx;
+  const box = document.getElementById('arredPercBox');
+  const inp = document.getElementById('arredPerc');
+  if (idx === 0) {
+    scostArredamento = 0;
+    if (box) box.style.display = 'none';
+  } else {
+    const [min, max] = ARRED_RANGE[idx];
+    const p = (percDefault === undefined || percDefault === null) ? max : Math.min(max, Math.max(min, percDefault));
+    if (inp) { inp.min = min; inp.max = max; inp.value = p; }
+    const rg = document.getElementById('arredRange'); if (rg) rg.textContent = '(da ' + min + '% a ' + max + '%)';
+    const wr = document.getElementById('arredPercWarn'); if (wr) wr.style.display = 'none';
+    scostArredamento = p / 100;
+    if (box) box.style.display = 'block';
+  }
+  computeResult();
+}
+function onArredPercInput() {
+  if (arredIdx === 0) return;
+  const [min, max] = ARRED_RANGE[arredIdx];
+  const raw = parseFloat(document.getElementById('arredPerc').value);
+  const wr = document.getElementById('arredPercWarn');
+  const fuori = isNaN(raw) || raw < min || raw > max;
+  if (wr) {
+    wr.style.display = fuori ? 'block' : 'none';
+    wr.textContent = 'Valore fuori intervallo: viene applicato ' + (isNaN(raw) ? min : Math.min(max, Math.max(min, raw))) + '%';
+  }
+  const p = isNaN(raw) ? min : Math.min(max, Math.max(min, raw));
+  scostArredamento = p / 100;
+  computeResult();
+}
+function onArredPercCommit() {
+  if (arredIdx === 0) return;
+  const [min, max] = ARRED_RANGE[arredIdx];
+  const raw = parseFloat(document.getElementById('arredPerc').value);
+  const p = isNaN(raw) ? min : Math.min(max, Math.max(min, raw));
+  document.getElementById('arredPerc').value = p;
+  const wr = document.getElementById('arredPercWarn'); if (wr) wr.style.display = 'none';
+  scostArredamento = p / 100;
+  computeResult();
+}
+// Formattazione percentuale (fino a 2 decimali, senza zeri inutili)
+function fmtPerc(v) { return String(parseFloat((v * 100).toFixed(2))); }
 
 function aggiornaLinkMappa() {
   const indirizzo = document.getElementById('indirizzo').value.trim();
@@ -1540,7 +1598,7 @@ function computeResult() {
 
   amountEl.textContent = '€ ' + canoneFin.toFixed(2);
   fasciaEl.innerHTML   = `Fascia <strong style="color:${fasciaColor}">${fascia}</strong> · ${mqBase.toFixed(2)} €/mq × ${fmt(tot)} mq` +
-    (totalScost > 0 ? ` + ${(totalScost*100).toFixed(0)}% scostamenti` : '');
+    (totalScost > 0 ? ` + ${fmtPerc(totalScost)}% scostamenti` : '');
   noteEl.textContent   = attestazione + noteTetto;
 }
 
@@ -1662,12 +1720,12 @@ function buildPrintStep() {
     const highlight = s.val > 0 ? ';color:var(--accent);font-weight:600' : ';color:var(--ink2)';
     tr.innerHTML = `
       <td style="${s.val > 0 ? '' : 'color:var(--ink2)'}">${s.label}</td>
-      <td style="text-align:right;font-family:'DM Mono',monospace${highlight}">${s.val > 0 ? '+' : ''}${(s.val * 100).toFixed(0)}%</td>
+      <td style="text-align:right;font-family:'DM Mono',monospace${highlight}">${s.val > 0 ? '+' : ''}${fmtPerc(s.val)}%</td>
     `;
     tbodyS.appendChild(tr);
   });
   const totScost = scostArredamento + scostDurata + scostRecesso;
-  setT('printTotScost', (totScost > 0 ? '+' : '') + (totScost * 100).toFixed(0) + '%');
+  setT('printTotScost', (totScost > 0 ? '+' : '') + fmtPerc(totScost) + '%');
 
   // --- Canone finale nel modulo stampa ---
   const cfAmount = document.getElementById('canoneFinalAmount');
@@ -1747,7 +1805,7 @@ function scaricaPDF() {
     scostRecesso: scostRecesso,
     canoneMensile: canoneMensile,
     superfici: superfici,
-    arredamento: scostArredamento === 0.15 ? 1 : scostArredamento === 0.30 ? 2 : 0,
+    arredamento: arredIdx,
   };
 
   // Salva su Sheets in background
@@ -1900,9 +1958,9 @@ function scaricaPDFInternal(doc) {
     startY: y, margin: { left: 14, right: 14 },
     head: [['Scostamenti percentuali', 'Percentuale']],
     body: [
-      ['Arredamento',        (scostArredamento > 0 ? '+' : '') + (scostArredamento * 100).toFixed(0) + '%'],
-      ['Durata contratto',   (scostDurata > 0 ? '+' : '') + (scostDurata * 100).toFixed(0) + '%'],
-      ['Recesso conduttore', (scostRecesso > 0 ? '+' : '') + (scostRecesso * 100).toFixed(0) + '%'],
+      ['Arredamento',        (scostArredamento > 0 ? '+' : '') + fmtPerc(scostArredamento) + '%'],
+      ['Durata contratto',   (scostDurata > 0 ? '+' : '') + fmtPerc(scostDurata) + '%'],
+      ['Recesso conduttore', (scostRecesso > 0 ? '+' : '') + fmtPerc(scostRecesso) + '%'],
     ],
     foot: [['TOTALE SCOSTAMENTI', (totScostPdf > 0 ? '+' : '') + (totScostPdf * 100).toFixed(0) + '%']],
     styles: { fontSize: 8, cellPadding: 2 },
@@ -1997,7 +2055,7 @@ function esportaPerContratto() {
     canoneMensile: canoneMensile,
     canoneFascia: fascia,
     durataAnni: scostDurata === 0.02 ? 4 : scostDurata === 0.03 ? 5 : scostDurata === 0.04 ? 6 : 3,
-    arredamento: scostArredamento === 0.15 ? 1 : scostArredamento === 0.30 ? 2 : 0,
+    arredamento: arredIdx,
     indirizzo: document.getElementById('indirizzo') ? document.getElementById('indirizzo').value : '',
     foglio: document.getElementById('foglio') ? document.getElementById('foglio').value : '',
     particella: document.getElementById('particella') ? document.getElementById('particella').value : '',
@@ -2373,17 +2431,18 @@ function caricaRichiesta(r) {
   updateFasciaInfo();
 
   if (r.contratto) {
-    const arredamentoVals = ['Non arredato','Parzialmente arredato (+15%)','Completamente arredato (+30%)'];
+    const lblArr = String((r.contratto.arredamento && r.contratto.arredamento.label) || '').toLowerCase();
+    const idxArr = lblArr.includes('parzial') ? 1 : lblArr.includes('complet') ? 2 : 0;
     const durataVals      = ['3+2','4+2 (+2%)','5+2 (+3%)','6+2 (+4%)'];
     const recessoVals     = ['Superiore a 3 mesi','Inferiore o uguale a 3 mesi (+1%)'];
     [
-      { group: 'arredamento', label: r.contratto.arredamento?.label, labels: arredamentoVals, vals: [0,0.15,0.30] },
       { group: 'durata',      label: r.contratto.durata?.label,      labels: durataVals,      vals: [0,0.02,0.03,0.04] },
       { group: 'recesso',     label: r.contratto.recesso?.label,     labels: recessoVals,     vals: [0,0.01] },
     ].forEach(({ group, label, labels, vals }) => {
       const idx = Math.max(0, labels.indexOf(label));
       selectRadio(group, idx, vals[idx]);
     });
+    selectRadio('arredamento', idxArr);
   }
 
   window._richiestaAttiva = r; // salva richiesta attiva per Drive upload

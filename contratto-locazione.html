@@ -544,7 +544,7 @@ function applicaDatiCalcolatore(d) {
   // Scostamenti
   const scostList = document.getElementById('scostList');
   const scost = [];
-  if (d.scostArredamento > 0) scost.push(`Arredamento: +${(d.scostArredamento*100).toFixed(0)}%`);
+  if (d.scostArredamento > 0) scost.push(`Arredamento: +${parseFloat((d.scostArredamento*100).toFixed(2))}%`);
   if (d.scostDurata > 0) scost.push(`Durata: +${(d.scostDurata*100).toFixed(0)}%`);
   if (d.scostRecesso > 0) scost.push(`Recesso: +${(d.scostRecesso*100).toFixed(0)}%`);
   scostList.innerHTML = scost.length ? scost.join(' · ') : 'Nessuno scostamento';
